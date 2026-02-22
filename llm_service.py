@@ -3,10 +3,14 @@ import os
 from dotenv import load_dotenv
 from prompts import SYSTEM_PROMPT, USER_PROMPT_TEMPLATE
 
+# -------------------------------------------------
 # Load environment variables
+# -------------------------------------------------
 load_dotenv()
 
+# -------------------------------------------------
 # Initialize OpenRouter client
+# -------------------------------------------------
 client = OpenAI(
     api_key=os.getenv("OPENROUTER_API_KEY"),
     base_url="https://openrouter.ai/api/v1",
@@ -16,9 +20,9 @@ client = OpenAI(
     }
 )
 
-# -------------------------------
-# Prompt Builders
-# -------------------------------
+# -------------------------------------------------
+# Prompt Builders (SAFE)
+# -------------------------------------------------
 
 def build_system_prompt(user_role: str) -> str:
     """
@@ -29,20 +33,22 @@ def build_system_prompt(user_role: str) -> str:
 
 def build_user_prompt(context: str, query: str) -> str:
     """
-    Build RAG user prompt with retrieved context
+    Build RAG user prompt.
+    NOTE: Sources and confidence are NOT passed to LLM.
     """
     return USER_PROMPT_TEMPLATE.format(
         context=context,
         query=query
     )
 
-# -------------------------------
-# LLM Query Function
-# -------------------------------
+# -------------------------------------------------
+# LLM Query Function (FAILURE-SAFE)
+# -------------------------------------------------
 
 def query_llm(prompt: str, system_prompt: str) -> str:
     """
-    Send prompt to LLM via OpenRouter and return response
+    Send prompt to LLM via OpenRouter and return response.
+    Handles API failure gracefully.
     """
     try:
         response = client.chat.completions.create(
@@ -53,20 +59,24 @@ def query_llm(prompt: str, system_prompt: str) -> str:
             ],
             max_tokens=512,
             temperature=0.3,
-            top_p=0.9
+            top_p=0.9,
+            timeout=30
         )
 
         return response.choices[0].message.content.strip()
 
-    except Exception as e:
-        return f"Error while querying LLM: {str(e)}"
+    except Exception:
+        return (
+            "The system is temporarily unable to generate a response. "
+            "Please try again later."
+        )
 
-# -------------------------------
-# Test Block (Run Directly)
-# -------------------------------
+# -------------------------------------------------
+# Test Block (SAFE)
+# -------------------------------------------------
 
 if __name__ == "__main__":
-    print("🔹 Testing LLM Service with Dummy Context...\n")
+    print("🔹 Testing LLM Service with Dummy Context (SAFE MODE)...\n")
 
     dummy_context = """
     RBAC ensures users can access only authorized documents.
@@ -77,9 +87,18 @@ if __name__ == "__main__":
     user_role = "Employee"
 
     system_prompt = build_system_prompt(user_role)
-    user_prompt = build_user_prompt(dummy_context, user_query)
 
-    answer = query_llm(user_prompt, system_prompt)
+    user_prompt = build_user_prompt(
+        context=dummy_context,
+        query=user_query
+    )
 
-    print("✅ Final Answer:\n")
+    answer = query_llm(
+        prompt=user_prompt,
+        system_prompt=system_prompt
+    )
+
+    print("✅ LLM Answer:\n")
     print(answer)
+
+    print("\n⚠️ Sources and confidence are intentionally NOT passed to the LLM.")
